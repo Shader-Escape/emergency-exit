@@ -8,7 +8,7 @@ EXIT 每个 Minecraft 版本一个 git 分支，分支里只有该版本的代�
 有什么不同。README 只在 `master` 上维护。1.16.5 到 1.20.4 的分支已经删掉了自己的 README，以 `master` 的 README 和本文件为准。
 
 Maven 坐标是 JitPack 的：`com.github.Shader-Escape.emergency-exit:emergency_exit-<加载器>:<EXIT版本>-<Minecraft版本>`，
-下面简写成 `…:0.1.5-<mc>`。JitPack 不接受 `+`，模组自己的版本仍写作 `0.1.5+<mc>`。目前 19 个版本都是 0.1.5。
+下面简写成 `…:0.1.5-<mc>`。JitPack 不接受 `+`，模组自己的版本仍写作 `0.1.5+<mc>`。目前 20 个版本都是 0.1.5。
 在分支里 `publishToMavenLocal` 会用同样的坐标发布到本地；把 mavenLocal 排在 JitPack 前面的项目（比如 LFM）会用这份本地构建，
 只要它不比 JitPack 上的旧。改完先本地发布、测试，再发正式版本。
 
@@ -28,6 +28,7 @@ Maven 坐标是 JitPack 的：`com.github.Shader-Escape.emergency-exit:emergency
 
 | Minecraft | 分支 | Java | 映射 | Iris（开发运行） |
 |---|---|---|---|---|
+| 26.4 | `port/26.4` | 25 | 无混淆 | 1.12.4 |
 | 26.3 | `master` | 25 | 无混淆 | 1.11.x |
 | 26.2 | `port/26.2` | 25 | 无混淆 | 1.11.4 |
 | 26.1.2 | `port/26.1.2` | 25 | 无混淆 | 1.11.4（26.1） |
@@ -47,6 +48,50 @@ Maven 坐标是 JitPack 的：`com.github.Shader-Escape.emergency-exit:emergency
 | 1.18.2 | `port/1.18.2` | 17 | 混淆，Mojang 映射 | 1.6.11 |
 | 1.17.1 | `port/1.17.1` | 16 | 混淆，Mojang 映射 | 1.2.7 |
 | 1.16.5 | `port/1.16.5` | 16 | 混淆，Mojang 映射 | 1.4.5 |
+
+## 26.4（相对 26.3）
+
+比 `master` 新的版本，从 `master` 开出。
+
+**使用**
+- Maven `…:0.1.5-26.4`，只有 Fabric（`emergency_exit-fabric`）。Iris 在 26.4 还没有 NeoForge 构建，`neoforge` 子项目删除。
+- EXIT 的 API 同 26.3（见 README）。
+- Fabric API 的 `LevelRenderEvents.AFTER_SOLID_FEATURES` 等主通道里的事件现在在打开着的渲染通道里触发，给的是
+  `renderPass()`，没有 `submitNodeCollector()`。在这些事件里用 `Exit.draw(null, …)` 或不带 collector 的 `Exit.draw(…)`。
+  `COLLECT_SUBMITS` 不变。
+- 默认的图形后端是 Vulkan，OpenGL 可以在选项里选。EXIT 两个都支持；自己直接调用 OpenGL 的 mod 在 Vulkan 上会崩溃。
+
+**构建**
+- Loom 1.19、Gradle 9.8.2。Loom 1.18 不认识 26.4 的依赖版本号。
+
+**包名和类**
+- `RenderPipeline`、`ShaderSource` 回到 `com.mojang.blaze3d.pipeline`，`VertexFormat` 回到 `com.mojang.blaze3d.vertex`；
+  其余渲染 API 还在 `com.mojang.renderpearl`。
+- `RenderPipelines` 在 `net.minecraft.client.renderer.pipeline`，大多数管线不再是常量，按变体取，例如
+  `RenderPipelines.entity(new EntityParameters(EntityRenderPipelineVariant.SOLID, null))`。
+
+**渲染通道**
+- 打开通道要给 `RenderPassLayout`（附件格式和子通道），原版的在 `RenderPassLayouts`（`COLOR_ONLY`、`DEPTH_ONLY`、
+  `COLOR_DEPTH` 等）。`RenderPassDescriptor` 的颜色和深度附件合成一个列表，portal 在这个列表里换纹理视图。
+- `RenderSystem.getCompiledPipeline(pipeline, subpass)`：管线按子通道编译，传 `renderPass.activeSubpass()`。
+- `copyTextureToBuffer` 没有回调，读回用 `RenderSystem.queueFencedTask`。
+
+**管线**
+- 没有 `RenderPipelines.register`。管线第一次用到时由管线缓存编译，资源重载后重新编译，所以删掉了 `RenderPipelinesAccessor`。
+- `ColorTargetState` 没有格式，`RenderPipeline` 没有 `sortKey`；`DepthStencilState` 多了 `stencilTest`，深度变体照抄原管线的。
+- 全屏顶点着色器从 `core/screenquad` 改名为 `core/screentriangle`。
+
+**关卡钩子**
+- `LevelRenderer.render(allocator, renderOutline, CameraRenderState, fogBuffer, consistentDepthRequired)`，没有 `fogColor` 和
+  `shouldRenderSky`。
+
+**Iris**
+- Iris 1.12.4 自己接管主目标上的通道（`MixinWorldCommandEncoder`），在 EXIT 换完附件之后才判断，所以 portal 里的通道不会被它接管。
+- 光影程序的所有输出都用管线第一个颜色目标的写掩码，缩放探针只要一个 `WRITE_NONE` 的颜色目标，不用再占满 8 个。
+
+**开发运行**
+- 冒烟测试在 Vulkan 上用主目标代替窗口前缓冲（只有 OpenGL 能读前缓冲）。两个后端都要跑：在 `run/fabric/options.txt` 里改
+  `preferredGraphicsBackend`（`"default"` 或 `"opengl"`）。
 
 ## 26.2（相对 26.3）
 

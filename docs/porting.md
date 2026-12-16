@@ -1,6 +1,6 @@
 # 移植 EXIT 到其它 Minecraft 版本（给 AI 智能体的说明）
 
-这份说明写给接手移植的 AI 智能体。EXIT 的目标是支持 Minecraft **1.16.5 到 26.3** 的整个区间，每个版本一个
+这份说明写给接手移植的 AI 智能体。EXIT 的目标是支持 Minecraft **1.16.5 到 26.4** 的整个区间，每个版本一个
 git 分支。目前已经有一部分版本（见第 3 节），其余要一段一段补。
 
 **开始之前，先问用户这次移植哪个范围、从哪个分支出发**（第 1 节）。没有得到回答前不要开分支、不要改代码。
@@ -91,6 +91,7 @@ LitematicaPass 和 EXIT 里对应的东西：
 
 | Minecraft | EXIT 分支 | 状态 |
 |---|---|---|
+| 26.4 | `port/26.4` | 完成（只有 Fabric） |
 | 26.3 | `master` | 完成（Fabric + NeoForge） |
 | 26.2 | `port/26.2` | 完成（Fabric + NeoForge） |
 | 26.1.2 | `port/26.1.2` | 完成（Fabric + NeoForge） |
