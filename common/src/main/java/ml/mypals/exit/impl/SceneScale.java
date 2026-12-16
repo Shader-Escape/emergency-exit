@@ -1,23 +1,24 @@
 package ml.mypals.exit.impl;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import ml.mypals.exit.compat.IrisCompat;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -27,17 +28,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
-import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalDouble;
 
 /**
  * Where the shader pack puts the scene in its buffers. Packs that render at a lower resolution and upscale (Kappa's
@@ -62,8 +59,6 @@ final class SceneScale {
 	/** Defines carry the transform as integers in this fixed point. */
 	private static final int FIXED = 100000;
 	private static final int MAX_TRIES = 3;
-	/** The most draw buffers a pack's program writes to, as far as the probe masks them. */
-	private static final int DRAW_BUFFERS = 8;
 	private static final Identifier WHITE = ExitMod.id("textures/misc/white.png");
 
 	private enum State { UNKNOWN, READING, KNOWN }
@@ -218,23 +213,13 @@ final class SceneScale {
 	private static void draw(RenderTarget main, RenderType type, RenderPipeline pipeline, MeshData mesh, Matrix4f modelView) {
 		PreparedRenderType prepared = type.prepare();
 		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		// The pack's program writes to several draw buffers, and a pipeline masks only those it has colour targets for.
-		// So the pipeline has one for each, and the pass leaves all but the first empty.
-		int targets = pipeline.getColorTargetStates().size();
-		List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> colors = new ArrayList<>();
-		colors.add(new RenderPassDescriptor.Attachment<>(main.getColorTextureView(), Optional.empty()));
-		for (int i = 1; i < targets; i++) {
-			colors.add(null);
-		}
 		try (GpuBuffer vertices = RenderSystem.getDevice().createBuffer(() -> "emergency_exit scale probe", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
 			// Writing the transform and getting the index buffer may map or upload buffers, which cannot happen inside a pass.
 			var transform = RenderSystem.getDynamicUniforms().writeTransform(modelView);
 			var indexBuffer = indices.getBuffer(6);
-			RenderPassDescriptor descriptor = new RenderPassDescriptor(() -> "emergency_exit scale probe", colors,
-				new RenderPassDescriptor.Attachment<>(main.getDepthTextureView(), OptionalDouble.empty()),
-				new RenderPass.RenderArea(0, 0, main.width, main.height));
-			try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
-				pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+			try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "emergency_exit scale probe",
+				RenderPassLayouts.COLOR_DEPTH, main.getColorTextureView(), main.getDepthTextureView())) {
+				pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
 				RenderSystem.bindDefaultUniforms(pass);
 				pass.setUniform("DynamicTransforms", transform);
 				for (PreparedRenderType.Texture texture : prepared.textures()) {
@@ -251,8 +236,9 @@ final class SceneScale {
 	private static RenderPipeline probePipeline() {
 		if (probePipeline == null) {
 			// The vertex format is read now, so read the plain one. Iris widens it when the quad is drawn.
-			ExitRuntime.plainFormat(() -> probePipeline = new Probe(RenderPipelines.ENTITY_SOLID));
-			IrisCompat.usePackProgramOf(RenderPipelines.ENTITY_SOLID, probePipeline);
+			RenderPipeline original = RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.SOLID, null));
+			ExitRuntime.plainFormat(() -> probePipeline = new Probe(original));
+			IrisCompat.usePackProgramOf(original, probePipeline);
 		}
 		return probePipeline;
 	}
@@ -260,19 +246,11 @@ final class SceneScale {
 	private static final class Probe extends RenderPipeline {
 		Probe(RenderPipeline original) {
 			super(ExitMod.id("scale_probe"), original.getShaders(), original.getShaderDefines(), original.getBindGroupLayouts(),
-				noColor(original.getColorTargetStates().getFirst()),
+				// Iris uses the write mask of the first colour target for every draw buffer of the pack's program.
+				new ColorTargetState[] {new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE)},
 				new DepthStencilState(CompareOp.ALWAYS_PASS, true), original.getPolygonMode(), false,
 				original.getVertexFormatBindings().toArray(VertexFormat[]::new), original.getPrimitiveTopology(),
-				original.pushConstantSize(), original.getSortKey());
-		}
-
-		private static ColorTargetState[] noColor(ColorTargetState first) {
-			int count = Math.min(DRAW_BUFFERS, RenderSystem.getDevice().getDeviceInfo().limits().maxColorAttachments());
-			ColorTargetState[] states = new ColorTargetState[count];
-			for (int i = 0; i < count; i++) {
-				states[i] = new ColorTargetState(Optional.empty(), first.format(), ColorTargetState.WRITE_NONE);
-			}
-			return states;
+				original.pushConstantSize());
 		}
 	}
 
@@ -281,7 +259,8 @@ final class SceneScale {
 		int height = mask.height;
 		GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "emergency_exit scale probe readback",
 			GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, (long) width * height * 4);
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(mask.getColorTexture(), buffer, 0, () -> {
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(mask.getColorTexture(), buffer, 0, 0);
+		RenderSystem.queueFencedTask(() -> {
 			try (GpuBufferSlice.MappedView view = buffer.slice().map(true, false)) {
 				if (expected == generation) {
 					solve(view.data(), width, height);
@@ -289,7 +268,7 @@ final class SceneScale {
 			} finally {
 				buffer.close();
 			}
-		}, 0);
+		});
 	}
 
 	/** Finds the box the quad covers and solves the transform from it. Rows start at the bottom, like gl_FragCoord. */

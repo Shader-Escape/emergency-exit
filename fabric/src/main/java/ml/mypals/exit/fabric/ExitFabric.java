@@ -26,7 +26,7 @@ public final class ExitFabric implements ClientModInitializer {
 	public void onInitializeClient() {
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ExitMod.close());
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(ExitMod.command(OUTPUT)));
-		LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> DebugShapes.inMainPass(context.submitNodeCollector()));
+		LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> DebugShapes.inMainPass(null));
 		LevelRenderEvents.COLLECT_SUBMITS.register(context ->
 			DebugShapes.collectSubmits(context.submitNodeCollector(), context.levelState().cameraRenderState.pos));
 	}

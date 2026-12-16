@@ -1,5 +1,6 @@
 package ml.mypals.exit.impl;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -12,19 +13,18 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
-import ml.mypals.exit.mixin.RenderPipelinesAccessor;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalDouble;
 
 /**
  * The GPU work of the mod. It creates render targets and draws full-screen passes with {@link #draw}.
@@ -150,7 +150,7 @@ final class Gpu {
 			} else {
 				colorOutput(builder, premultiplied ? Optional.of(PREMULTIPLIED_ALPHA) : Optional.empty());
 			}
-			this.pipeline = RenderPipelinesAccessor.emergency_exit$register(builder.build());
+			this.pipeline = builder.build();
 		}
 	}
 
@@ -158,7 +158,7 @@ final class Gpu {
 	static void draw(Pipeline pipeline, RenderTarget output, Sampler... samplers) {
 		try (RenderPass pass = pipeline.layer ? openPass(pipeline.label, color(output), depth(output), output)
 			: pipeline.depthOnly ? depthPass(pipeline.label, output) : colorPass(pipeline.label, output)) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline.pipeline));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline.pipeline, pass.activeSubpass()));
 			RenderSystem.bindDefaultUniforms(pass);
 			for (Sampler sampler : samplers) {
 				bind(pass, sampler.name(), sampler.depth() ? depth(sampler.target()) : color(sampler.target()));
@@ -174,7 +174,7 @@ final class Gpu {
 	private static RenderPipeline.Builder screenQuad(String location, String fragmentShader, String... samplers) {
 		RenderPipeline.Builder builder = RenderPipeline.builder()
 			.withLocation(ExitMod.id(location))
-			.withVertexShader("core/screenquad")
+			.withVertexShader("core/screentriangle")
 			.withFragmentShader(ExitMod.id(fragmentShader));
 		BindGroupLayout.Builder layout = BindGroupLayout.builder();
 		for (String name : samplers) {
@@ -186,12 +186,12 @@ final class Gpu {
 
 	/** Makes the pipeline write RGB into the target with the given blending, without depth. */
 	private static void colorOutput(RenderPipeline.Builder builder, Optional<BlendFunction> blend) {
-		builder.withColorTargetState(new ColorTargetState(blend, GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR));
+		builder.withColorTargetState(new ColorTargetState(blend, ColorTargetState.WRITE_COLOR));
 	}
 
 	/** Makes the pipeline replace the target's RGBA colour and depth, without blending or depth test. */
 	private static void layerOutput(RenderPipeline.Builder builder) {
-		builder.withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
+		builder.withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_ALL))
 			.withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true));
 	}
 
@@ -224,17 +224,18 @@ final class Gpu {
 	}
 
 	private static RenderPass openPass(String label, @Nullable GpuTextureView color, @Nullable GpuTextureView depth, RenderTarget size) {
-		RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label);
+		RenderPassLayout layout = color == null ? RenderPassLayouts.DEPTH_ONLY : depth == null ? RenderPassLayouts.COLOR_ONLY : RenderPassLayouts.COLOR_DEPTH;
+		RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label, layout);
 		if (color != null) {
-			descriptor.withColorAttachment(color);
+			descriptor.withAttachment(color);
 		}
 		if (depth != null) {
-			descriptor.withDepthAttachment(depth, OptionalDouble.empty());
+			descriptor.withAttachment(depth);
 		}
-		descriptor.withRenderArea(wholeOutput
+		RenderPass.RenderArea area = wholeOutput
 			? new RenderPass.RenderArea(0, 0, size.width, size.height)
-			: new RenderPass.RenderArea(0, 0, sceneWidth(), sceneHeight()));
-		return RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build());
+			: new RenderPass.RenderArea(0, 0, sceneWidth(), sceneHeight());
+		return RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build(area));
 	}
 
 	private static void bind(RenderPass pass, String name, GpuTextureView view) {

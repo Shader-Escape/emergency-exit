@@ -118,14 +118,15 @@ public final class FrameDump {
 		int height = picture.height;
 		GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "emergency_exit frame dump",
 			GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, (long) width * height * 4);
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(picture.getColorTexture(), buffer, 0, () -> {
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(picture.getColorTexture(), buffer, 0, 0);
+		RenderSystem.queueFencedTask(() -> {
 			try (GpuBufferSlice.MappedView view = buffer.slice().map(true, false)) {
 				write(view.data(), width, height, file);
 			} finally {
 				buffer.close();
 				picture.destroyBuffers();
 			}
-		}, 0);
+		});
 	}
 
 	/** Rows start at the bottom, like gl_FragCoord. Read like vanilla screenshots. */

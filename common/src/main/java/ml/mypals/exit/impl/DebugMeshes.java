@@ -7,11 +7,11 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import ml.mypals.exit.api.Exit;
 import ml.mypals.exit.api.ExitChannel;
 import ml.mypals.exit.compat.IrisCompat;
@@ -151,7 +151,7 @@ final class DebugMeshes {
 		GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView);
 		// A pass on the main target, which the portal moves into the channel.
 		try (RenderPass pass = FeatureDrawer.openPass("emergency_exit debug mesh", Gpu.mainTarget())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(type.pipeline()));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(prepared.pipelineProvider().apply(null), pass.activeSubpass()));
 			pass.setUniform("DynamicTransforms", transform);
 			pass.setVertexBuffer(0, mesh.vertices().slice());
 			for (PreparedRenderType.Texture texture : prepared.textures()) {

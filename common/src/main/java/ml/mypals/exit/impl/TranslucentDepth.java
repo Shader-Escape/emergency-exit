@@ -1,12 +1,12 @@
 package ml.mypals.exit.impl;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.resources.Identifier;
 
@@ -65,11 +65,11 @@ public final class TranslucentDepth {
 		DepthWriting(RenderPipeline original) {
 			super(variantId(original.getLocation()), original.getShaders(), original.getShaderDefines(), original.getBindGroupLayouts(),
 				original.getColorTargetStates().stream()
-					.map(state -> new ColorTargetState(state.blendFunction(), state.format(), ColorTargetState.WRITE_NONE))
+					.map(state -> new ColorTargetState(state.blendFunction(), ColorTargetState.WRITE_NONE))
 					.toArray(ColorTargetState[]::new),
 				depthWriting(original.getDepthStencilState()), original.getPolygonMode(), original.isCull(),
 				original.getVertexFormatBindings().toArray(VertexFormat[]::new), original.getPrimitiveTopology(),
-				original.pushConstantSize(), original.getSortKey());
+				original.pushConstantSize());
 		}
 
 		private static Identifier variantId(Identifier location) {
@@ -81,7 +81,8 @@ public final class TranslucentDepth {
 			if (original == null || original.depthTest() == CompareOp.ALWAYS_PASS) {
 				return new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), true);
 			}
-			return new DepthStencilState(original.depthTest(), true, original.depthBiasScaleFactor(), original.depthBiasConstant());
+			return new DepthStencilState(original.depthTest(), true, original.depthBiasScaleFactor(), original.depthBiasConstant(),
+				original.stencilTest());
 		}
 	}
 }

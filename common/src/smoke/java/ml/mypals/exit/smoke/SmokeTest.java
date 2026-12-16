@@ -1,5 +1,6 @@
 package ml.mypals.exit.smoke;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import ml.mypals.exit.api.Exit;
 import ml.mypals.exit.compat.IrisCompat;
 import ml.mypals.exit.impl.DebugShapes;
@@ -33,6 +34,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
@@ -40,8 +42,8 @@ import java.util.stream.Stream;
  * one phase per shader pack setting: without shaders, then with each pack in the {@code shaderpacks} folder (or the
  * comma-separated list in {@code -Demergency_exit.smoke.packs}, where {@code none} means shaders off). Each phase
  * switches the pack through Iris, takes screenshots and checks the counters, then the game quits. Each loader has a
- * small entry point that calls {@link #init} and {@link #tick}. Run it with {@code ./gradlew :fabric:runSmokeClient} or
- * {@code ./gradlew :neoforge:runSmokeClient}. The game exits with code 2 when it did not reach the world in time, and
+ * small entry point that calls {@link #init} and {@link #tick}. Run it with {@code ./gradlew :fabric:runSmokeClient}.
+ * The game exits with code 2 when it did not reach the world in time, and
  * with code 3 when a check failed.
  */
 public final class SmokeTest {
@@ -188,7 +190,7 @@ public final class SmokeTest {
 					+ ", merged stretched: " + SceneSize.mergeStretched());
 				this.screenshot(mc, name, "normal");
 			}
-			case 102 -> this.meshesSeen = meshesSeen(this.presented(mc, name, "presented"));
+			case 102 -> this.presented(mc, name, "presented", image -> this.meshesSeen = meshesSeen(image));
 			case 103 -> DebugView.set(DebugView.Mode.COLOR, Exit.MAIN);
 			case 115 -> this.screenshot(mc, name, "color");
 			case 116 -> DebugView.set(DebugView.Mode.TARGET_DEPTH, Exit.MAIN);
@@ -197,7 +199,7 @@ public final class SmokeTest {
 			case 145 -> this.screenshot(mc, name, "scene_depth");
 			case 146 -> DebugView.set(DebugView.Mode.OFF, Exit.MAIN);
 			case 150 -> viewFromTheSide(mc);
-			case 200 -> this.presented(mc, name, "side");
+			case 200 -> this.presented(mc, name, "side", image -> {});
 			case PHASE_TICKS -> {
 				this.endPhase(name);
 				this.phase++;
@@ -348,9 +350,24 @@ public final class SmokeTest {
 
 	/**
 	 * Saves the window's front buffer, which is what the player sees. With a resolution scaling mod the main target is
-	 * not the presented frame.
+	 * not the presented frame. Only OpenGL can read the front buffer, so on Vulkan this is the main target.
 	 */
-	private BufferedImage presented(Minecraft mc, String pack, String view) {
+	private void presented(Minecraft mc, String pack, String view, Consumer<BufferedImage> then) {
+		if (!RenderSystem.getDevice().getDeviceInfo().backendName().equals("OpenGL")) {
+			Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), shot -> {
+				try (shot) {
+					BufferedImage image = new BufferedImage(shot.getWidth(), shot.getHeight(), BufferedImage.TYPE_INT_RGB);
+					for (int y = 0; y < shot.getHeight(); y++) {
+						for (int x = 0; x < shot.getWidth(); x++) {
+							image.setRGB(x, y, shot.getPixel(x, y));
+						}
+					}
+					this.save(mc, image, pack, view);
+					then.accept(image);
+				}
+			});
+			return;
+		}
 		int width = mc.getWindow().getWidth();
 		int height = mc.getWindow().getHeight();
 		int readFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
@@ -368,6 +385,11 @@ public final class SmokeTest {
 				image.setRGB(x, y, (pixels.get(i) & 0xFF) << 16 | (pixels.get(i + 1) & 0xFF) << 8 | pixels.get(i + 2) & 0xFF);
 			}
 		}
+		this.save(mc, image, pack, view);
+		then.accept(image);
+	}
+
+	private void save(Minecraft mc, BufferedImage image, String pack, String view) {
 		String name = this.fileName(pack, view);
 		try {
 			Path screenshots = mc.gameDirectory.toPath().resolve("screenshots");
@@ -377,7 +399,6 @@ public final class SmokeTest {
 		} catch (IOException e) {
 			log("could not save " + name + ": " + e);
 		}
-		return image;
 	}
 
 	/** Whether the block shows magenta and the pig cyan, at the centres DebugMeshes projected. */

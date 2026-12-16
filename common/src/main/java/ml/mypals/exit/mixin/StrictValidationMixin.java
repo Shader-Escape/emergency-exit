@@ -6,8 +6,8 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(targets = "com.mojang.renderpearl.frontend.FrontendGpuDevice")
 public class StrictValidationMixin {
-	@ModifyExpressionValue(method = "<clinit>", at = @At(value = "FIELD", target = "Lnet/minecraft/SharedConstants;IS_RUNNING_IN_IDE:Z"), require = 0)
-	private static boolean emergency_exit$disableStrictValidation(boolean original) {
+	@ModifyExpressionValue(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuDebugOptions;strictValidation()Z"))
+	private boolean emergency_exit$disableStrictValidation(boolean original) {
 		return false;
 	}
 }

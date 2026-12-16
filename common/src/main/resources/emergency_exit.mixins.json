@@ -7,7 +7,6 @@
     "CompiledPipelineMixin",
     "LevelRendererMixin",
     "PortalPassMixin",
-    "RenderPipelinesAccessor",
     "StrictValidationMixin",
     "iris.IrisRenderingPipelineMixin"
   ],

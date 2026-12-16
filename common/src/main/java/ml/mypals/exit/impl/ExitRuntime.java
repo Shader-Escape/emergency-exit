@@ -16,7 +16,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -26,8 +25,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 
 /**
@@ -166,33 +163,31 @@ public final class ExitRuntime {
 		RenderTarget main = Gpu.mainTarget();
 		GpuTextureView mainColor = main.getColorTextureView();
 		GpuTextureView mainDepth = main.getDepthTextureView();
-		boolean onMain = descriptor.depthAttachment() != null && descriptor.depthAttachment().textureView() == mainDepth;
-		for (RenderPassDescriptor.Attachment<Optional<Vector4fc>> color : descriptor.colorAttachments()) {
-			onMain |= color != null && color.textureView() == mainColor;
+		boolean onMain = false;
+		for (RenderPassDescriptor.Attachment attachment : descriptor.attachments()) {
+			onMain |= attachment.textureView() == mainColor || attachment.textureView() == mainDepth;
 		}
 		if (!onMain) {
 			return descriptor;
 		}
 		// No pass is open yet, so the target may be cleared and seeded here.
 		RenderTarget target = portalChannel.prepareForDraw();
-		List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> colors = new ArrayList<>();
-		for (RenderPassDescriptor.Attachment<Optional<Vector4fc>> color : descriptor.colorAttachments()) {
-			colors.add(color != null && color.textureView() == mainColor
-				? new RenderPassDescriptor.Attachment<>(target.getColorTextureView(), color.clearValue()) : color);
-		}
-		RenderPassDescriptor.Attachment<OptionalDouble> depth = descriptor.depthAttachment();
-		if (depth != null && depth.textureView() == mainDepth) {
-			depth = new RenderPassDescriptor.Attachment<>(target.getDepthTextureView(), depth.clearValue());
+		List<RenderPassDescriptor.Attachment> attachments = new ArrayList<>();
+		for (RenderPassDescriptor.Attachment attachment : descriptor.attachments()) {
+			GpuTextureView view = attachment.textureView();
+			if (view == mainColor || view == mainDepth) {
+				attachment = new RenderPassDescriptor.Attachment(view == mainColor ? target.getColorTextureView() : target.getDepthTextureView(),
+					attachment.load(), attachment.store(), attachment.clearValue());
+			}
+			attachments.add(attachment);
 		}
 		// The main target can be larger than the scene sized channel.
 		RenderPass.RenderArea area = descriptor.renderArea();
-		if (area != null) {
-			int x = Math.min(area.x(), target.width);
-			int y = Math.min(area.y(), target.height);
-			area = new RenderPass.RenderArea(x, y, Math.min(area.width(), target.width - x), Math.min(area.height(), target.height - y));
-		}
+		int x = Math.min(area.x(), target.width);
+		int y = Math.min(area.y(), target.height);
+		area = new RenderPass.RenderArea(x, y, Math.min(area.width(), target.width - x), Math.min(area.height(), target.height - y));
 		redirectedPasses++;
-		return new RenderPassDescriptor(descriptor.label(), colors, depth, area);
+		return new RenderPassDescriptor(descriptor.label(), descriptor.layout(), attachments, area);
 	}
 
 	static CameraRenderState camera() {

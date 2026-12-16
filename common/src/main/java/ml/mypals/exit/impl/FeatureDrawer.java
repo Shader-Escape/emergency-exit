@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import ml.mypals.exit.compat.IrisCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderBuffers;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import org.joml.Matrix4fStack;
@@ -74,7 +75,8 @@ final class FeatureDrawer {
 	/** Opens a pass on the given colour and depth with the default uniforms and the level projection bound. */
 	static RenderPass openPass(String label, GpuTextureView color, @Nullable GpuTextureView depth) {
 		RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-			() -> label, color, Optional.empty(), depth, OptionalDouble.empty());
+			() -> label, depth == null ? RenderPassLayouts.COLOR_ONLY : RenderPassLayouts.COLOR_DEPTH, color, Optional.empty(), depth,
+			OptionalDouble.empty());
 		GpuBufferSlice projection = ExitRuntime.levelProjection();
 		GpuBufferSlice current = RenderSystem.getProjectionMatrixBuffer();
 		if (projection != null && projection != current) {
